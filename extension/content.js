@@ -214,6 +214,18 @@
     return { added, merged };
   }
 
+  /* ---------- телеметрия воронки hh (Фаза 0, только счётчики — фильтры не меняем) ---------- */
+  // Свой top-level storage-ключ funnelStats_hh — пишет ТОЛЬКО content.js.
+  // sidepanel.js пишет свои агрегаты в отдельные top-level ключи
+  // (funnelStats_resolveInns, funnelStats_collectContacts) — ключи не пересекаются,
+  // поэтому гонки записи между hh- и Checko-воронками нет физически (не только по договорённости).
+  async function bumpFunnel(patch) {
+    const { funnelStats_hh: cur = {} } = await chrome.storage.local.get('funnelStats_hh');
+    for (const k of Object.keys(patch)) cur[k] = (cur[k] || 0) + patch[k];
+    cur.updatedAt = Date.now();
+    await chrome.storage.local.set({ funnelStats_hh: cur });
+  }
+
   /* ---------- основной прогон ---------- */
   const buildUrl = (company, rolesQuery, area, page) =>
     location.origin + '/search/resume?' + new URLSearchParams([
@@ -235,6 +247,17 @@
     const seen = new Set(existing.flatMap((l) => [l.id, ...(l.altIds || [])]));
     let totalNew = 0;
 
+    // фаза 0 телеметрии: свежий старт (не resume) обнуляет накопленную статистику.
+    // ВАЖНО: startIndex может явно быть 0 при resume после HALT на первой же компании
+    // (sidepanel.js: startIndex = scanState.nextIndex || 0) — falsy-проверка тут ловушка,
+    // поэтому отличаем «свежий старт» строго по ОТСУТСТВИЮ поля (gatherConfig его не кладёт).
+    if (cfg.startIndex == null) {
+      await chrome.storage.local.set({
+        funnelStats_hh: { parsed: 0, dropNotCurrent: 0, dropDedup: 0, dropCompanyGate: 0, dropExclude: 0,
+          dropStale: 0, passed: 0, ok: 0, check: 0, weak: 0, companies: 0, updatedAt: Date.now() },
+      });
+    }
+
     const start = cfg.startIndex || 0;
     for (let i = start; i < cfg.companies.length; i++) {
       // чекпойнт ДО компании: при сбое продолжим с неё же
@@ -243,20 +266,27 @@
 
       const company = cfg.companies[i];
       const batch = [];
+      // счётчики воронки за ЭТУ компанию — только учёт, ни одно условие ниже не меняется
+      const funnel = { parsed: 0, dropNotCurrent: 0, dropDedup: 0, dropCompanyGate: 0,
+        dropExclude: 0, dropStale: 0, passed: 0, ok: 0, check: 0, weak: 0 };
       try {
         for (let page = 0; page < cfg.pagesPerCompany; page++) {
           const doc = await fetchDoc(buildUrl(company, rolesQuery, cfg.area, page), cfg);
           const cards = parseCards(doc, page);
           if (!cards.length) break;
+          funnel.parsed += cards.length;
           for (const c of cards) {
-            if (!c.current || !c.id || seen.has(c.id)) continue;
+            if (!c.current) { funnel.dropNotCurrent++; continue; }
+            if (!c.id || seen.has(c.id)) { funnel.dropDedup++; continue; }
             const coNorm = norm(c.company);
-            if (!coNorm.includes(norm(company))) continue;
-            if (excludeNorm.some((w) => coNorm.includes(w))) continue;
-            if (staleBefore && c.updatedAt && c.updatedAt < staleBefore) continue;
+            if (!coNorm.includes(norm(company))) { funnel.dropCompanyGate++; continue; }
+            if (excludeNorm.some((w) => coNorm.includes(w))) { funnel.dropExclude++; continue; }
+            if (staleBefore && c.updatedAt && c.updatedAt < staleBefore) { funnel.dropStale++; continue; }
             seen.add(c.id);
             c.altIds.forEach((id) => seen.add(id));
             const m = matchRole(c, roleDomainsAll);
+            funnel.passed++;
+            funnel[m] = (funnel[m] || 0) + 1;
             batch.push({
               company, title: c.title, currentJob: c.job, status: c.status,
               id: c.id, altIds: c.altIds, link: 'https://hh.ru/resume/' + c.id,
@@ -274,59 +304,27 @@
         }
         const { added, merged } = await persistLeads(batch);
         totalNew += added;
-        send({ type: 'PROGRESS', index: i + 1, total: cfg.companies.length, company, found: added, merged, totalNew });
+        await bumpFunnel({ ...funnel, companies: 1 });
+        send({
+          type: 'LOG',
+          text: `Компания ${company}: спарсено ${funnel.parsed}, отброшено (не тек.=${funnel.dropNotCurrent}, тёзка-гейт=${funnel.dropCompanyGate}, свежесть=${funnel.dropStale}, минус=${funnel.dropExclude}), прошло=${funnel.passed} (ok ${funnel.ok} / check ${funnel.check} / weak ${funnel.weak})`,
+        });
+        send({ type: 'PROGRESS', index: i + 1, total: cfg.companies.length, company, found: added, merged, totalNew, funnel });
       } catch (e) {
         if (['CAPTCHA', 'AUTH', 'DAILY_CAP'].includes(e.message)) {
           await persistLeads(batch);
+          await bumpFunnel({ ...funnel, companies: 1 });
           await chrome.storage.local.set({ scanState: { kind: 'scan', config: cfg, nextIndex: i, active: true, ts: Date.now() } });
           send({ type: 'HALT', reason: e.message, company });
           running = false;
           return;
         }
-        send({ type: 'PROGRESS', index: i + 1, total: cfg.companies.length, company, found: 0, totalNew, error: e.message });
+        send({ type: 'PROGRESS', index: i + 1, total: cfg.companies.length, company, found: 0, totalNew, funnel, error: e.message });
       }
       await sleep(rnd(cfg.delayMin, cfg.delayMax));
     }
     await chrome.storage.local.set({ scanState: { active: false, ts: Date.now() } });
     send({ type: 'DONE', stopped: false, totalNew });
-    running = false;
-  }
-
-  /* ---------- ИИ-триггеры ---------- */
-  async function checkTriggers(cfg) {
-    running = true;
-    stopFlag = false;
-    const kwQuery = 'NAME:(' + cfg.triggerKeywords.map((k) => /\s|[а-яё*]/i.test(k) ? `"${k}"` : k).join(' OR ') + ')';
-    const start = cfg.startIndex || 0;
-    for (let i = start; i < cfg.companies.length; i++) {
-      await chrome.storage.local.set({ scanState: { kind: 'triggers', config: cfg, nextIndex: i, active: true, ts: Date.now() } });
-      if (stopFlag) break;
-      const company = cfg.companies[i];
-      try {
-        const url = location.origin + '/search/vacancy?' + new URLSearchParams([
-          ['text', `COMPANY_NAME:"${company}" AND ${kwQuery}`],
-          ['area', cfg.area], ['search_period', '30'], ['per_page', '20'],
-        ]).toString();
-        const doc = await fetchDoc(url, cfg);
-        const h1 = doc.querySelector('h1')?.textContent || '';
-        const count = parseInt(((h1.match(/Найден[оаы]?\s+([\d\s  ]+)\s+вакан/) || [])[1] || '0').replace(/\D/g, ''), 10) || 0;
-        const titles = [...doc.querySelectorAll('[data-qa="serp-item__title"]')].slice(0, 5).map((a) => a.textContent.trim());
-        const { triggers = {} } = await chrome.storage.local.get('triggers');
-        triggers[norm(company)] = { count, titles, link: url, checkedAt: Date.now() };
-        await chrome.storage.local.set({ triggers });
-        send({ type: 'TRIGGER', company, count, titles, index: i + 1, total: cfg.companies.length });
-      } catch (e) {
-        if (['CAPTCHA', 'AUTH', 'DAILY_CAP'].includes(e.message)) {
-          send({ type: 'HALT', reason: e.message, company });
-          running = false;
-          return;
-        }
-        send({ type: 'TRIGGER', company, error: e.message, index: i + 1, total: cfg.companies.length });
-      }
-      await sleep(rnd(cfg.delayMin, cfg.delayMax));
-    }
-    await chrome.storage.local.set({ scanState: { active: false, ts: Date.now() } });
-    send({ type: 'DONE_TRIGGERS', stopped: stopFlag });
     running = false;
   }
 
@@ -336,8 +334,6 @@
     if (msg.cmd === 'PING') sendResponse({ ok: true, running });
     if (msg.cmd === 'START' && !running) { scan(msg.config); sendResponse({ started: true }); }
     if (msg.cmd === 'START' && running) sendResponse({ started: false, reason: 'busy' });
-    if (msg.cmd === 'TRIGGERS' && !running) { checkTriggers(msg.config); sendResponse({ started: true }); }
-    if (msg.cmd === 'TRIGGERS' && running) sendResponse({ started: false, reason: 'busy' });
     if (msg.cmd === 'STOP') { stopFlag = true; sendResponse({ ok: true }); }
     return true;
   });

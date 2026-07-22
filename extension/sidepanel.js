@@ -9,16 +9,6 @@ const DEFAULT_ROLES = [
 ];
 const DEFAULT_COMPANIES = ['Спортмастер', 'Ростелеком', 'Сибур', 'Совкомбанк', 'Softline'];
 const DEFAULT_EXCLUDE = 'лизинг, страхование, факторинг, управление активами';
-// Шаблоны триггеров найма: сигнал роста компании по её свежим вакансиям.
-// Ключевики редактируются пользователем — триггер не привязан к одному ICP.
-const TRIGGER_PRESETS = {
-  '🤖 ИИ / ML': 'ML, MLOps, LLM, ChatGPT, Data Scientist, машинное обучение, искусственный интеллект, нейросет*, промпт, ИИ, AI',
-  '💰 Рост продаж': 'руководитель отдела продаж, менеджер по продажам, sales, аккаунт-менеджер, развитие бизнеса',
-  '🚚 Логистика': 'логист, складской, supply chain, цепочка поставок, WMS, транспортн*',
-  '💳 Финансы': 'финансовый аналитик, казначей, бюджетирование, МСФО, финансовый контролёр',
-  '👥 HR-масштабирование': 'рекрутер, talent acquisition, директор по персоналу, обучение и развитие, HR',
-};
-const DEFAULT_TRIGGER_KW = TRIGGER_PRESETS['🤖 ИИ / ML'];
 const LEAD_STATES = ['новый', 'в работе', 'в избранном hh', 'контакт куплен', 'передан в CRM', 'отказ'];
 const HALT_TEXT = {
   CAPTCHA: 'hh показал капчу. Открой вкладку hh, пройди капчу и нажми «Продолжить прогон».',
@@ -27,8 +17,6 @@ const HALT_TEXT = {
 };
 
 let leads = [];
-let triggers = {};
-let tenders = {};
 let scanState = { active: false };
 let hhTabId = null;
 let uiRunning = false;
@@ -46,20 +34,14 @@ document.querySelectorAll('.tab').forEach((t) =>
 
 /* ---------- состояние из storage (единственный источник правды) ---------- */
 async function loadState() {
-  const st = await chrome.storage.local.get(['leads', 'config', 'triggers', 'tenders', 'scanState', 'reqCounter', 'checkoKey']);
+  const st = await chrome.storage.local.get(['leads', 'config', 'scanState', 'reqCounter', 'checkoKey']);
   if (st.checkoKey) $('checkoKey').value = st.checkoKey;
   leads = st.leads || [];
-  triggers = st.triggers || {};
-  tenders = st.tenders || {};
   scanState = st.scanState || { active: false };
   const cfg = st.config || {};
   $('companies').value = (cfg.companies || DEFAULT_COMPANIES).join('\n');
   $('roles').value = (cfg.roles || DEFAULT_ROLES).join(', ');
   $('exclude').value = cfg.exclude != null ? cfg.exclude : DEFAULT_EXCLUDE;
-  $('triggerKw').value = cfg.triggerKw != null ? cfg.triggerKw : DEFAULT_TRIGGER_KW;
-  if (cfg.tenderKw != null) $('tenderKw').value = cfg.tenderKw;
-  if (cfg.tenderRole) $('tenderRole').value = cfg.tenderRole;
-  if (cfg.tenderLaw) $('tenderLaw').value = cfg.tenderLaw;
   if (cfg.area) $('area').value = cfg.area;
   if (cfg.pages) $('pages').value = cfg.pages;
   if (cfg.fresh != null) $('fresh').value = cfg.fresh;
@@ -74,8 +56,6 @@ async function loadState() {
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== 'local') return;
   if (ch.leads) { leads = ch.leads.newValue || []; renderLeads(); }
-  if (ch.triggers) { triggers = ch.triggers.newValue || {}; renderLeads(); }
-  if (ch.tenders) { tenders = ch.tenders.newValue || {}; renderLeads(); }
   if (ch.scanState) { scanState = ch.scanState.newValue || { active: false }; renderResume(); }
   if (ch.reqCounter) renderCounter(ch.reqCounter.newValue);
 });
@@ -92,7 +72,7 @@ function renderResume() {
     const cfg = scanState.config || {};
     const total = (cfg.companies || []).length;
     box.style.display = 'block';
-    box.innerHTML = `Есть незавершённый прогон (${scanState.kind === 'triggers' ? 'триггеры' : 'кампания'}): компания ${(scanState.nextIndex || 0) + 1} из ${total}. `;
+    box.innerHTML = `Есть незавершённый прогон: компания ${(scanState.nextIndex || 0) + 1} из ${total}. `;
     const a = document.createElement('a');
     a.href = '#'; a.textContent = '▶ Продолжить прогон';
     a.addEventListener('click', (e) => { e.preventDefault(); resumeScan(); });
@@ -148,7 +128,6 @@ async function checkConn() {
 function gatherConfig() {
   const companies = $('companies').value.split('\n').map((s) => s.trim()).filter(Boolean);
   const roles = $('roles').value.split(',').map((s) => s.trim()).filter(Boolean);
-  const triggerKw = $('triggerKw').value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   return {
     companies, roles,
     excludeWords: $('exclude').value.split(',').map((s) => s.trim()).filter(Boolean),
@@ -160,7 +139,6 @@ function gatherConfig() {
     delayMax: parseFloat($('dmax').value) * 1000,
     fetchTimeoutMs: 15000,
     maxRetries: 3,
-    triggerKeywords: triggerKw.length ? triggerKw : DEFAULT_TRIGGER_KW.split(',').map((s) => s.trim()),
   };
 }
 async function persistConfigUi(config) {
@@ -168,7 +146,6 @@ async function persistConfigUi(config) {
     config: {
       companies: config.companies, roles: config.roles, exclude: $('exclude').value,
       area: config.area, pages: $('pages').value, fresh: $('fresh').value, dailyCap: config.dailyCap,
-      triggerKw: $('triggerKw').value,
     },
   });
 }
@@ -180,7 +157,6 @@ async function startCmd(cmd, config) {
   if (!r.started) { alert('Сканер занят — дождись окончания текущего прогона'); return false; }
   uiRunning = true;
   $('startBtn').disabled = true;
-  $('triggerBtn').disabled = true;
   $('stopBtn').disabled = false;
   renderResume();
   document.querySelector('[data-t="run"]').click();
@@ -197,20 +173,9 @@ $('startBtn').addEventListener('click', async () => {
   }
 });
 
-$('triggerBtn').addEventListener('click', async () => {
-  const config = gatherConfig();
-  if (!config.companies.length) { alert('Заполни компании'); return; }
-  await persistConfigUi(config);
-  $('log').innerHTML = '';
-  if (await startCmd('TRIGGERS', config)) {
-    log(`Проверка триггеров найма: ${config.companies.length} компаний, вакансии за 30 дней`, 'dim');
-  }
-});
-
 async function resumeScan() {
   const cfg = { ...scanState.config, startIndex: scanState.nextIndex || 0 };
-  const cmd = scanState.kind === 'triggers' ? 'TRIGGERS' : 'START';
-  if (await startCmd(cmd, cfg)) {
+  if (await startCmd('START', cfg)) {
     log(`Продолжаю прогон с компании ${cfg.startIndex + 1}/${cfg.companies.length}`, 'dim');
   }
 }
@@ -234,16 +199,6 @@ chrome.runtime.onMessage.addListener((msg) => {
     log(`[${msg.index}/${msg.total}] ${msg.company}: ${msg.error ? 'ОШИБКА ' + msg.error
       : msg.found + ' новых' + (msg.merged ? `, склеено ${msg.merged}` : '')}`, msg.error ? 'err' : null);
   }
-  if (msg.type === 'TRIGGER') {
-    const pct = Math.round((msg.index / msg.total) * 100);
-    $('pbar').style.width = pct + '%';
-    $('pPct').textContent = pct + '%';
-    $('pCompany').textContent = msg.company;
-    $('stDone').textContent = msg.index;
-    log(`[${msg.index}/${msg.total}] ${msg.company}: ${msg.error ? 'ОШИБКА ' + msg.error
-      : msg.count + ' целевых вакансий' + (msg.titles && msg.titles.length ? ' — ' + msg.titles[0].slice(0, 50) : '')}`,
-      msg.error ? 'err' : (msg.count > 0 ? 'warn' : null));
-  }
   if (msg.type === 'LOG') log(msg.text, msg.level === 'warn' ? 'warn' : null);
   if (msg.type === 'PARSER_WARN') {
     log('⚠ Первая страница пришла без карточек, хотя hh показывает результаты. Возможно, hh временно ограничил доступ (открой вкладку hh, проверь капчу/сессию) или сменил вёрстку. Если повторяется по всем компаниям — нужно обновить расширение.', 'warn');
@@ -256,17 +211,11 @@ chrome.runtime.onMessage.addListener((msg) => {
     log(msg.stopped ? `Остановлено. Новых лидов: ${msg.totalNew}. Можно продолжить кнопкой выше.` : `Готово! Новых лидов: ${msg.totalNew}`, 'dim');
     finishRun();
   }
-  if (msg.type === 'DONE_TRIGGERS') {
-    const hot = Object.values(triggers).filter((t) => t.count > 0).length;
-    log(`Триггеры проверены. Компаний с сигналом найма: ${hot} из ${Object.keys(triggers).length}`, 'dim');
-    finishRun();
-  }
 });
 
 function finishRun() {
   uiRunning = false;
   $('startBtn').disabled = false;
-  $('triggerBtn').disabled = false;
   $('stopBtn').disabled = true;
   renderResume();
 }
@@ -276,44 +225,6 @@ function log(text, cls) {
   const span = cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text);
   $('log').innerHTML += `<span class="dim">${time}</span> ${span}\n`;
   $('log').scrollTop = 1e6;
-}
-
-/* ---------- Шерлок-сервис ---------- */
-const SCHERLOK_URL = 'http://localhost:8765';
-let scherlokOnline = false;
-
-async function checkScherlok() {
-  try {
-    const r = await fetch(SCHERLOK_URL + '/health', { signal: AbortSignal.timeout(2000) });
-    scherlokOnline = r.ok;
-  } catch { scherlokOnline = false; }
-  $('scherlokStatus').style.display = scherlokOnline ? 'block' : 'none';
-  $('scherlokStatus').textContent = '🟢 Шерлок-сервис активен';
-  $('scherlokStatus').style.color = 'var(--green)';
-}
-
-async function scherlokEnrich(ogrn, leadId) {
-  const btn = document.querySelector(`.scherlok-btn[data-id="${leadId}"]`);
-  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
-  try {
-    const r = await fetch(SCHERLOK_URL + '/enrich', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ogrn }),
-      signal: AbortSignal.timeout(30000),
-    });
-    const data = await r.json();
-    // сохраняем результат в лид
-    const { leads: arr = [] } = await chrome.storage.local.get('leads');
-    const l = arr.find((x) => x.id === leadId);
-    if (l) {
-      l.scherlok = { phones: data.phones || [], emails: data.emails || [], director: data.director || '', fetchedAt: Date.now() };
-      await chrome.storage.local.set({ leads: arr });
-    }
-  } catch (e) {
-    alert('Шерлок-сервис недоступен. Убедись что service.py запущен.\n' + e.message);
-    if (btn) { btn.disabled = false; btn.textContent = '📞 Шерлок'; }
-  }
 }
 
 /* ---------- лиды ---------- */
@@ -359,24 +270,11 @@ async function renderLeads() {
   $('leadList').innerHTML = list.slice().reverse().map((l) => {
     const fresh = freshLabel(l.updatedAt);
     const stale = l.updatedAt && (Date.now() - l.updatedAt) > 180 * 864e5;
-    const trg = triggers[normCo(l.company)];
-    const tnd = tenders[normCo(l.company)];
     const m = l.match || (l.verify ? 'check' : 'ok'); // совместимость со старыми лидами
     const options = LEAD_STATES.map((s) =>
       `<option value="${s}"${(l.state || 'новый') === s ? ' selected' : ''}>${s}</option>`).join('');
 
-    // Шерлок: ищем ОГРН компании
     const co = byName[normCo(l.company)];
-    const ogrn = l.ogrn || (co && co.ogrn) || '';
-
-    // Шерлок
-    const sk = l.scherlok;
-    const skResult = sk && (sk.phones.length || sk.director)
-      ? `<span class="tag green" title="${esc(sk.raw || '')}">📞 ${esc(sk.phones[0] || sk.director)}</span>`
-      : '';
-    const skBtn = ogrn && scherlokOnline && !sk
-      ? `<button class="scherlok-btn" data-id="${esc(l.id)}" data-ogrn="${esc(ogrn)}" title="Найти директора по ОГРН">📞 Шерлок</button>`
-      : '';
 
     return `
     <div class="lead">
@@ -384,8 +282,6 @@ async function renderLeads() {
       <div class="ti">${esc(l.title)}</div>
       <div class="jb">${esc(l.currentJob || '')}${l.city ? ' · ' + esc(l.city) : ''}${l.age ? ' · ' + esc(l.age) + ' лет' : ''}</div>
       <div class="meta">
-        ${trg && trg.count > 0 ? `<a class="tag green" style="text-decoration:none" href="${esc(trg.link)}" target="_blank" title="${esc((trg.titles || []).join(' · '))}">🔥 найм: ${trg.count}</a>` : ''}
-        ${tnd && tnd.count > 0 ? `<a class="tag blue" style="text-decoration:none" href="${esc(tnd.link || '#')}" target="_blank" title="${esc((tnd.role === 'customer' ? 'Заказчик' : 'Поставщик') + ' · ' + tnd.count + ' тендеров' + (tnd.totalSum ? ' · ~' + Math.round(tnd.totalSum / 1e6) + ' млн ₽' : '') + (tnd.latestObject ? ' · послед.: ' + tnd.latestObject : ''))}">📑 тендеры: ${tnd.count}</a>` : ''}
         ${l.status ? `<span class="tag ${tagCls(l.status)}">${esc(l.status)}</span>` : ''}
         ${l.phone ? `<a class="tag green" style="text-decoration:none" href="tel:${esc(l.phone)}">📞 ${esc(l.phone)}</a>` : ''}
         ${l.email ? `<span class="tag gray">✉ ${esc(l.email)}</span>` : ''}
@@ -393,20 +289,16 @@ async function renderLeads() {
         ${m === 'weak' ? '<span class="tag gray" title="Слабое совпадение с искомой ролью — вероятно, не ЛПР">слабый матч</span>' : ''}
         ${(l.resumes || 1) > 1 ? `<span class="tag gray">${l.resumes} резюме</span>` : ''}
         ${fresh ? `<span class="tag ${stale ? 'amber' : 'gray'}">обн. ${fresh}</span>` : ''}
-        ${skResult}
         ${l.link ? `<a href="${esc(l.link)}" target="_blank">${l.source === 'checko' ? 'Checko ↗' : 'резюме ↗'}</a>` : ''}
       </div>
       <div class="meta">
         <select class="stateSel" data-id="${esc(l.id)}">${options}</select>
-        ${skBtn}
       </div>
     </div>`;
   }).join('');
 
   document.querySelectorAll('.stateSel').forEach((sel) =>
     sel.addEventListener('change', () => setLeadState(sel.dataset.id, sel.value)));
-  document.querySelectorAll('.scherlok-btn').forEach((btn) =>
-    btn.addEventListener('click', () => scherlokEnrich(btn.dataset.ogrn, btn.dataset.id)));
 }
 
 $('leadSearch').addEventListener('input', () => renderLeads());
@@ -431,24 +323,6 @@ const OKVED_PRESETS = {
     c.textContent = label;
     c.title = codes;
     c.addEventListener('click', () => { $('checkoOkved').value = codes; });
-    box.appendChild(c);
-  });
-})();
-
-// чипы-шаблоны триггеров найма
-(() => {
-  const box = $('triggerPresets');
-  if (!box) return;
-  Object.entries(TRIGGER_PRESETS).forEach(([label, kw]) => {
-    const c = document.createElement('div');
-    c.className = 'chip';
-    c.textContent = label;
-    c.title = kw;
-    c.addEventListener('click', async () => {
-      $('triggerKw').value = kw;
-      await chrome.storage.local.get('config').then(({ config = {} }) =>
-        chrome.storage.local.set({ config: { ...config, triggerKw: kw } }));
-    });
     box.appendChild(c);
   });
 })();
@@ -600,7 +474,7 @@ async function resolveInns() {
   const nrm = (s) => normCo(cleanCompanyName(s));
   const btn = $('resolveBtn'); btn.disabled = true;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let resolved = 0, already = 0, failed = 0, lastMeta = null;
+  let resolved = 0, exact = 0, fallback = 0, already = 0, failed = 0, lastMeta = null;
   const notFound = [];
   try {
     for (let i = 0; i < names.length; i++) {
@@ -612,13 +486,16 @@ async function resolveInns() {
         const j = await checkoFetch('search', { key, by: 'name', obj: 'org', query: name, active: 'true', limit: '5' });
         lastMeta = j.meta;
         const recs = (j.data && j.data['Записи']) || [];
-        const rec = recs.find((r) => nrm(r['НаимСокр'] || r['НаимПолн']) === nrm(name)) || recs[0];
+        const exactRec = recs.find((r) => nrm(r['НаимСокр'] || r['НаимПолн']) === nrm(name));
+        const rec = exactRec || recs[0];
         if (rec && rec['ИНН']) {
-          // имя берём исходное (как в списке кампании) — чтобы тендеры/бейджи матчились по нему
-          const entry = { name, inn: rec['ИНН'], ogrn: rec['ОГРН'], okved: rec['ОКВЭД'] };
+          // имя берём исходное (как в списке кампании) — чтобы контакты/лиды матчились по нему
+          const resolvedBy = exactRec ? 'exact' : 'fallback';
+          const entry = { name, inn: rec['ИНН'], ogrn: rec['ОГРН'], okved: rec['ОКВЭД'], resolvedBy };
           checkoCompanies[rec['ИНН']] = entry;
           byName[normCo(name)] = entry;
           resolved++;
+          if (resolvedBy === 'exact') exact++; else fallback++;
         } else { failed++; notFound.push(name); }
       } catch (e) {
         if (/лимит|баланс|превы/i.test(e.message)) { rs('Checko: ' + e.message, false); break; }
@@ -626,10 +503,14 @@ async function resolveInns() {
       }
       await sleep(350);
     }
-    await chrome.storage.local.set({ checkoCompanies });
+    // свой top-level ключ — content.js (funnelStats_hh) его не касается, гонки нет
+    const funnelStats_resolveInns = { requested: names.length, resolved, exact, fallback, already, failed, notFound, updatedAt: Date.now() };
+    await chrome.storage.local.set({ checkoCompanies, funnelStats_resolveInns });
     const quota = lastMeta && lastMeta.balance != null ? ` · баланс: ${lastMeta.balance} ₽` : '';
-    rs(`Готово: ИНН найден у ${resolved}, уже было ${already}, не найдено ${failed}${quota}`, resolved > 0 || already > 0);
-    if (notFound.length) console.log('[LeadRadar] ИНН не найдены:', notFound);
+    const notFoundHint = notFound.length
+      ? ` · не найдены: ${notFound.slice(0, 5).join(', ')}${notFound.length > 5 ? `… (ещё ${notFound.length - 5})` : ''}`
+      : '';
+    rs(`Готово: запрошено ${names.length}, ИНН найден у ${resolved} (точно ${exact} / по похожести ${fallback}), уже было ${already}, не найдено ${failed}${notFoundHint}${quota}`, resolved > 0 || already > 0);
   } catch (e) { rs('Ошибка: ' + e.message, false); }
   btn.disabled = false;
 }
@@ -673,7 +554,7 @@ async function collectContacts() {
   const btn = $('contactsBtn'); btn.disabled = true;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const TTL = 30 * 864e5;
-  let lastMeta = null, fetched = 0, cached = 0, withPhone = 0;
+  let lastMeta = null, fetched = 0, cached = 0, withPhone = 0, emptyPhone = 0, errCount = 0;
   const leads = existing.slice();
   const byId = new Map(leads.map((l, i) => [l.id, i]));
   try {
@@ -695,10 +576,11 @@ async function collectContacts() {
           await sleep(450);
         } catch (e) {
           if (/лимит|баланс|превы/i.test(e.message)) { cs('Checko: ' + e.message, false); break; }
+          errCount++;
           continue;
         }
       }
-      if (info.phone) withPhone++;
+      if (info.phone) withPhone++; else emptyPhone++;
       const id = 'checko_' + co.inn;
       const lead = {
         id, company: name, title: info.post || 'Руководитель', currentJob: info.director || '',
@@ -710,104 +592,16 @@ async function collectContacts() {
       if (byId.has(id)) leads[byId.get(id)] = lead;
       else { byId.set(id, leads.length); leads.push(lead); }
     }
-    await chrome.storage.local.set({ leads, contactCache });
+    // свой top-level ключ — content.js (funnelStats_hh) его не касается, гонки нет
+    const funnelStats_collectContacts = { targets: targets.length, fetched, cached, withPhone, emptyPhone, errors: errCount, updatedAt: Date.now() };
+    await chrome.storage.local.set({ leads, contactCache, funnelStats_collectContacts });
     const quota = lastMeta && lastMeta.balance != null ? ` · баланс: ${lastMeta.balance} ₽` : '';
-    cs(`Готово: компаний ${targets.length} (запрошено ${fetched}, кэш ${cached}), с телефоном ${withPhone}${quota}. Смотри вкладку «Лиды».`, true);
+    const errHint = errCount ? `, ошибок: ${errCount}` : '';
+    cs(`Готово: компаний ${targets.length} (запрошено ${fetched}, кэш ${cached}), с телефоном ${withPhone}, без телефона ${emptyPhone}${errHint}${quota}. Смотри вкладку «Лиды».`, true);
   } catch (e) { cs('Ошибка: ' + e.message, false); }
   btn.disabled = false;
 }
 $('contactsBtn').addEventListener('click', collectContacts);
-
-/* ---------- тендеры (сигнал намерения, Checko /contracts) ---------- */
-// Устойчивый парсер: имена полей Checko берём по нескольким кандидатам,
-// чтобы не сломаться, если ответ слегка отличается. Первую сырую запись
-// логируем в консоль для сверки полей на реальном ответе.
-let tenderRawLogged = false;
-function parseTenders(data, kw) {
-  const recs = (data && (data['Записи'] || data['Контракты'] || data['Records'] || [])) || [];
-  if (!tenderRawLogged && recs[0]) { console.log('[LeadRadar] Checko /contracts пример записи:', recs[0]); tenderRawLogged = true; }
-  const pick = (r, keys) => { for (const k of keys) if (r[k] != null) return r[k]; return null; };
-  const objText = (r) => {
-    const o = pick(r, ['Объекты', 'Объект', 'Предмет', 'НаимОбъект', 'ОписаниеОбъекта']);
-    if (Array.isArray(o)) return o.map((x) => typeof x === 'string' ? x : (x && (x['Наим'] || x['Наименование'] || ''))).filter(Boolean).join('; ');
-    return o ? String(o) : '';
-  };
-  let list = recs.map((r) => ({
-    date: pick(r, ['Дата', 'ДатаЗакл', 'ДатаПубл', 'ДатаКонтракта', 'ДатаЗаключения']) || '',
-    sum: Number(pick(r, ['Цена', 'Сумма', 'ЦенаКонтракта', 'НачЦена', 'НМЦК']) || 0),
-    object: objText(r),
-    link: pick(r, ['СтрЕИС', 'Ссылка', 'URL', 'СтраницаЕИС']) || '',
-  }));
-  if (kw.length) list = list.filter((t) => kw.some((w) => (t.object || '').toLowerCase().includes(w)));
-  list.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-  const latest = list[0] || null;
-  return {
-    count: list.length,
-    totalSum: list.reduce((s, t) => s + (t.sum || 0), 0),
-    latestDate: latest ? latest.date : '',
-    latestObject: latest ? (latest.object || '').slice(0, 140) : '',
-    link: latest ? latest.link : '',
-  };
-}
-
-async function checkTenders() {
-  const key = $('checkoKey').value.trim();
-  if (!key) { alert('Вставь API-ключ Checko в панели «Автоподбор компаний»'); return; }
-  const law = $('tenderLaw').value;       // '44' | '223'
-  const role = $('tenderRole').value;     // 'customer' | 'supplier'
-  const kw = $('tenderKw').value.split(/[,\n]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-  // запоминаем настройки
-  const { config = {} } = await chrome.storage.local.get('config');
-  await chrome.storage.local.set({ config: { ...config, tenderKw: $('tenderKw').value, tenderRole: role, tenderLaw: law } });
-
-  const companies = $('companies').value.split('\n').map((s) => s.trim()).filter(Boolean);
-  const { checkoCompanies = {}, tenders: tnd = {}, tenderCache = {} } = await chrome.storage.local.get(['checkoCompanies', 'tenders', 'tenderCache']);
-  const byName = {};
-  Object.values(checkoCompanies).forEach((c) => { byName[normCo(c.name)] = c; });
-  const targets = companies.map((n) => ({ name: n, co: byName[normCo(n)] })).filter((x) => x.co && x.co.inn);
-  if (!targets.length) { checkoStatus('Нет компаний с ИНН. Сначала подбери компании через «Автоподбор (Checko)» — тендеры ищутся по ИНН.', false); return; }
-
-  const btn = $('tenderBtn'); btn.disabled = true;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const TTL = 7 * 864e5;
-  let lastMeta = null, fetched = 0, cached = 0, hot = 0;
-  try {
-    for (let i = 0; i < targets.length; i++) {
-      const { name, co } = targets[i];
-      const cacheKey = `${co.inn}|${law}|${role}`;
-      const bal = lastMeta && lastMeta.balance != null ? `, баланс ${lastMeta.balance} ₽` : '';
-      checkoStatus(`Тендеры ${i + 1}/${targets.length}: ${name}… (с тендерами: ${hot}, из кэша: ${cached}${bal})`, true);
-      let summary;
-      const c = tenderCache[cacheKey];
-      if (c && (Date.now() - c.checkedAt) < TTL && (!kw.length === !c.kw)) {
-        summary = c; cached++;
-      } else {
-        try {
-          const j = await checkoFetch('contracts', { key, inn: co.inn, law, role, sort: '-date' });
-          lastMeta = j.meta;
-          summary = parseTenders(j.data, kw);
-          summary.checkedAt = Date.now();
-          summary.kw = kw.length > 0;
-          tenderCache[cacheKey] = summary;
-          fetched++;
-          await sleep(450);
-        } catch (e) {
-          if (/лимит|баланс|превы/i.test(e.message)) { checkoStatus('Checko: ' + e.message, false); break; }
-          continue;
-        }
-      }
-      if (summary.count > 0) { tnd[normCo(name)] = { ...summary, role, law }; hot++; }
-      else { delete tnd[normCo(name)]; }
-    }
-    await chrome.storage.local.set({ tenders: tnd, tenderCache });
-    const quota = lastMeta ? ` · запросов сегодня: ${lastMeta.today_request_count}${lastMeta.balance != null ? ', баланс: ' + lastMeta.balance + ' ₽' : ''}` : '';
-    checkoStatus(`Тендеры готово: проверено ${targets.length} (запрошено ${fetched}, из кэша ${cached}), с тендерами: ${hot}${quota}`, true);
-  } catch (e) {
-    checkoStatus('Ошибка: ' + e.message, false);
-  }
-  btn.disabled = false;
-}
-$('tenderBtn').addEventListener('click', checkTenders);
 
 /* ---------- экспорт / бэкап ---------- */
 function downloadBlob(content, name, type) {
@@ -825,26 +619,21 @@ $('csvBtn').addEventListener('click', async () => {
   Object.values(checkoCompanies).forEach((c) => { byName[normCo(c.name)] = c; });
   const escCsv = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const head = ['Компания', 'ИНН', 'Выручка, млрд ₽', 'Кандидат', 'Текущая должность', 'Телефон', 'Email', 'Статус поиска', 'Статус работы', 'Город', 'Возраст',
-    'Обновлено', 'Проверить вручную', 'Резюме у персоны', 'Целевых вакансий за 30 дн', 'Примеры вакансий',
-    'Тендеров', 'Тендеры сумма, млн ₽', 'Тендер послед. объект', 'Ссылка', 'Найден'];
+    'Обновлено', 'Проверить вручную', 'Резюме у персоны', 'Ссылка', 'Найден'];
   const csv = '﻿' + [head.map(escCsv).join(';'),
     ...leads.map((l) => {
-      const trg = triggers[normCo(l.company)];
-      const tnd = tenders[normCo(l.company)];
       const co = byName[normCo(l.company)];
       return [l.company, co ? co.inn : (l.inn || ''), co ? (co.revenue / 1e9).toFixed(1) : '',
         l.title, l.currentJob, l.phone || '', l.email || '', l.status, l.state || 'новый', l.city, l.age,
         l.updatedAt ? new Date(l.updatedAt).toLocaleDateString('ru') : '',
         l.verify ? 'да' : '', l.resumes || 1,
-        trg ? trg.count : '', trg ? (trg.titles || []).slice(0, 3).join(' | ') : '',
-        tnd ? tnd.count : '', tnd ? (tnd.totalSum / 1e6).toFixed(1) : '', tnd ? tnd.latestObject : '',
         l.link, new Date(l.foundAt).toLocaleString('ru')].map(escCsv).join(';');
     })].join('\n');
   downloadBlob(csv, `leadradar_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
 });
 
 $('backupBtn').addEventListener('click', async () => {
-  const st = await chrome.storage.local.get(['leads', 'triggers', 'config']);
+  const st = await chrome.storage.local.get(['leads', 'config']);
   downloadBlob(JSON.stringify({ version: 1, exportedAt: Date.now(), ...st }, null, 2),
     `leadradar_backup_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
 });
@@ -860,8 +649,7 @@ $('importFile').addEventListener('change', async (e) => {
     const ids = new Set(cur.flatMap((l) => [l.id, ...(l.altIds || [])]));
     let added = 0;
     for (const L of data.leads) if (L.id && !ids.has(L.id)) { cur.push(L); added++; }
-    const { triggers: curT = {} } = await chrome.storage.local.get('triggers');
-    await chrome.storage.local.set({ leads: cur, triggers: { ...(data.triggers || {}), ...curT } });
+    await chrome.storage.local.set({ leads: cur });
     alert(`Импортировано лидов: ${added} (дубли пропущены)`);
   } catch (err) {
     alert('Не удалось импортировать: ' + err.message);
@@ -927,29 +715,11 @@ $('advToggle').addEventListener('click', () => {
   $('advArrow').textContent = open ? '▸' : '▾';
 });
 
-// сигналы: чипы вкл/выкл + показ конфига
-document.querySelectorAll('.sigChip').forEach((c) => c.addEventListener('click', () => {
-  c.classList.toggle('on');
-  const on = c.classList.contains('on');
-  const block = $(c.dataset.sig === 'hire' ? 'sigHire' : 'sigTender');
-  if (block) block.style.display = on ? 'block' : 'none';
-}));
-// единая кнопка: запускает выбранные сигналы (тендеры — синхронно с прогрессом, затем найм)
-$('enrichBtn').addEventListener('click', async () => {
-  const hire = document.querySelector('.sigChip[data-sig="hire"]').classList.contains('on');
-  const tender = document.querySelector('.sigChip[data-sig="tender"]').classList.contains('on');
-  if (!hire && !tender) { alert('Выбери хотя бы один сигнал (Найм или Тендеры)'); return; }
-  if (tender) await checkTenders();
-  if (hire) $('triggerBtn').click();
-});
-
 /* ---------- init ---------- */
 try { const v = chrome.runtime.getManifest().version; const el = $('verLine'); if (el) el.textContent = 'v' + v; } catch {}
 loadState();
 loadCatalog();
 checkConn();
-checkScherlok();
-setInterval(checkScherlok, 15000);
 setInterval(async () => {
   if (uiRunning && hhTabId) {
     // вахтер: вкладку закрыли/перезагрузили во время прогона — скажем об этом

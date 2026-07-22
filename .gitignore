@@ -3,11 +3,6 @@ dist/
 *.zip
 .DS_Store
 __MACOSX/
-# Scherlok secrets / session
-scherlok_service/config.env
-scherlok_service/*.session
-__pycache__/
-*.pyc
 # codegraph index (локальный, переиндексируется)
 .codegraph/
 

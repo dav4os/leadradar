@@ -1,7 +1,7 @@
 ---
 name: extension-engineer
 description: Реализация фич и фиксов в LeadRadar на vanilla JS (MV3, без фреймворков и сборки), строго в стиле проекта. Вызывать для написания/правки кода расширения. Пишет код.
-tools: Read, Grep, Glob, Edit, Write, Bash
+tools: Read, Grep, Glob, Edit, Write, Bash, ToolSearch, mcp__codegraph__codegraph_explore, mcp__context7__resolve-library-id, mcp__context7__query-docs, WebSearch, WebFetch
 model: sonnet
 ---
 
@@ -26,7 +26,11 @@ model: sonnet
 
 ## Автономный режим
 
-**Инструменты.** codegraph (MCP/CLI) — найти символы/вызовы перед правкой. Context7 — актуальные сигнатуры Chrome MV3 API. Встроенный браузер (Claude Browser) — проверить парсер на реальной странице hh (на уже открытой сессии пользователя; учётные данные не вводить). `memanto recall "<фича/грабли>"` в начале.
+**Инструменты — механика доступа (важно, иначе не воспользуешься).**
+- `codegraph` и `memanto` — всегда через Bash-CLI напрямую: `codegraph explore "<символы/вызовы>"` (найти вызовы ПЕРЕД правкой, увидеть blast radius), `memanto recall "<фича/грабли>"` в начале.
+- `context7`, `WebSearch`, `WebFetch` — **deferred**: перед первым вызовом один раз подними схему через `ToolSearch "select:mcp__context7__resolve-library-id,mcp__context7__query-docs"` / `ToolSearch "select:WebSearch"`, затем вызывай как обычный тул.
+- Правило: трогаешь Chrome API (`chrome.storage`, `chrome.runtime`, `chrome.scripting`…) → сверь сигнатуру через context7 ПЕРЕД правкой (не по памяти); формат ответа Checko/hh → WebSearch/WebFetch; структура кода → codegraph.
+- **Встроенный браузер (Claude Browser) — пока НЕ выдан** (проверка парсера на живой hh = расширение доступа на hh.ru, юр-риск; решение за Е, отдельно). Не рассчитывай на него; проверяй парсер через фикстуры в `tests/`.
 
 **Память.** Новую неочевидную граблю или принятый способ реализации фиксируй: `memanto remember "<грабля/паттерн>" --type observation --tags implementation`.
 

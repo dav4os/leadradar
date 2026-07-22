@@ -57,9 +57,6 @@
   .conn { font-size:11px; padding:7px 10px; border-radius:8px; margin-bottom:10px; }
   .conn.ok { background:var(--green-soft); color:var(--green); }
   .conn.bad { background:#fef2f2; color:var(--red); }
-  .scherlok-btn { padding:3px 9px; border-radius:16px; border:1px solid var(--border); background:#fff; font-size:11px; cursor:pointer; color:var(--text); }
-  .scherlok-btn:hover { border-color:var(--green); color:var(--green); }
-  .scherlok-btn:disabled { opacity:.5; cursor:default; }
   .stepper { display:flex; gap:6px; margin-bottom:10px; }
   .step { flex:1; text-align:center; font-size:11px; color:var(--muted); padding:6px 4px; border-radius:8px; background:#fff; border:1px solid var(--border); }
   .step.on { color:var(--accent); border-color:var(--accent); font-weight:700; background:var(--accent-soft); }
@@ -68,11 +65,6 @@
   .segBtn.on { background:#fff; color:var(--text); font-weight:600; border:1px solid var(--border); }
   .countChip { font-size:11px; font-weight:400; color:var(--accent); background:var(--accent-soft); padding:1px 8px; border-radius:10px; margin-left:6px; }
   .collapse { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:9px 10px; margin:10px 0; cursor:pointer; user-select:none; }
-  .sigBlock { border:1px solid var(--border); border-radius:9px; padding:10px; }
-  .sigHead { font-size:12.5px; font-weight:700; margin-bottom:6px; }
-  .sigChips { display:flex; gap:6px; margin-bottom:10px; }
-  .sigChip { font-size:12px; padding:5px 12px; border-radius:16px; border:1px solid var(--border); color:var(--muted); cursor:pointer; user-select:none; }
-  .sigChip.on { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); font-weight:600; }
   #catalogList { max-height:240px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0 8px; margin-top:6px; }
   .catItem { display:flex; align-items:center; gap:8px; padding:6px 2px; font-size:12.5px; border-bottom:1px solid var(--border); cursor:pointer; }
   .catItem:last-child { border-bottom:none; }
@@ -97,12 +89,10 @@
   <!-- Кампания -->
   <div class="screen on" id="t-camp">
     <div id="connStatus" class="conn bad">Проверяю вкладку hh.ru…</div>
-    <div id="scherlokStatus" style="display:none; font-size:11px; color:var(--muted); margin-bottom:8px"></div>
 
     <div class="stepper">
       <div class="step on">1 · Компании</div>
-      <div class="step">2 · Должность</div>
-      <div class="step">3 · Сигналы</div>
+      <div class="step">2 · Должность ЛПР</div>
     </div>
 
     <!-- Шаг 1: Компании -->
@@ -142,7 +132,7 @@
       <textarea id="companies" placeholder="Спортмастер&#10;Ростелеком&#10;Сибур"></textarea>
       <button class="btn sec" id="resolveBtn" style="margin-top:8px">🔎 Найти ИНН по списку</button>
       <div id="resolveStatus" class="conn" style="display:none; margin-top:8px"></div>
-      <div style="font-size:10.5px;color:var(--muted);margin-top:4px">Сопоставит названия с ИНН через Checko — нужно для тендеров. ≈1 запрос ≈0,1–0,15 ₽ на компанию, кэш сохраняется.</div>
+      <div style="font-size:10.5px;color:var(--muted);margin-top:4px">Сопоставит названия с ИНН через Checko — нужно для сбора контактов ЛПР. ≈1 запрос ≈0,1–0,15 ₽ на компанию, кэш сохраняется.</div>
     </div>
 
     <!-- Шаг 2: Должность ЛПР -->
@@ -186,34 +176,6 @@
       <div style="font-size:10.5px;color:var(--muted);margin-top:4px">Директор + телефон/email компании из ЕГРЮЛ (Checko). Нужен ИНН (каталог/«Найти ИНН»). ≈1 запрос на компанию, кэш 30 дней.</div>
     </div>
 
-    <!-- Шаг 3: Сигналы -->
-    <div class="panel">
-      <h3>3 · Сигналы</h3>
-      <div class="sigChips">
-        <div class="sigChip on" data-sig="hire">🔥 Найм</div>
-        <div class="sigChip on" data-sig="tender">📑 Тендеры</div>
-      </div>
-      <div class="sigBlock" id="sigHire">
-        <label class="lbl">Шаблоны найма (клик — подставит слова)</label>
-        <div class="chips" id="triggerPresets"></div>
-        <label class="lbl">Ключевые слова в названии вакансии (* = маска)</label>
-        <textarea id="triggerKw" style="min-height:48px" placeholder="ML, LLM, нейросет*, AI"></textarea>
-      </div>
-      <div class="sigBlock" id="sigTender" style="margin-top:10px">
-        <div class="row2">
-          <div><label class="lbl">Тендеры: направление</label>
-            <select id="tenderRole"><option value="customer">Заказчик (покупатель)</option><option value="supplier">Поставщик</option></select></div>
-          <div><label class="lbl">Закон</label>
-            <select id="tenderLaw"><option value="44">44-ФЗ</option><option value="223">223-ФЗ</option></select></div>
-        </div>
-        <label class="lbl">Категория — слова в объекте закупки (пусто = все)</label>
-        <textarea id="tenderKw" style="min-height:44px" placeholder="командировк, деловые поездки, авиабилет, гостиничн"></textarea>
-        <div style="font-size:10.5px;color:var(--muted);margin-top:4px">По компаниям с ИНН из автоподбора. ≈0,1–0,15 ₽ на компанию. Кэш 7 дней.</div>
-      </div>
-      <button class="btn sec" id="enrichBtn" style="margin-top:10px">✨ Обогатить сигналами</button>
-      <button class="btn sec" id="triggerBtn" style="display:none">найм</button>
-      <button class="btn sec" id="tenderBtn" style="display:none">тендеры</button>
-    </div>
   </div>
 
   <!-- Прогон -->

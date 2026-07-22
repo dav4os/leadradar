@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "LeadRadar",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Инвертированная воронка лидогенерации: компании с выручкой >1 млрд ₽ → их топ-менеджеры на hh.ru. Работает через вашу сессию работодателя, без hh API.",
   "permissions": ["sidePanel", "storage", "tabs", "scripting", "unlimitedStorage"],
-  "host_permissions": ["https://*.hh.ru/*", "https://api.checko.ru/*", "http://localhost:8765/*"],
+  "host_permissions": ["https://*.hh.ru/*", "https://api.checko.ru/*"],
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "sidepanel.html" },
   "action": {
