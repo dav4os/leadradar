@@ -1,0 +1,47 @@
+{
+  "//": "ПРЕДЛОЖЕНИЕ, не применять автоматически. Совместимо с Claude Code 2.1.x. Приоритет правил: deny > ask > allow. Правила распространяются и на сабагентов. Перед применением — проверить, что allow-лист не мешает реальной работе, и протестировать на одной сессии.",
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run build)",
+      "Bash(node --check:*)",
+      "Bash(node tests/:*)",
+      "Bash(codegraph:*)",
+      "Bash(memanto recall:*)",
+      "Bash(memanto remember:*)",
+      "Bash(memanto status:*)",
+      "Bash(memanto memory:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git show:*)",
+      "Bash(git commit:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(npm install:*)",
+      "Bash(npm i:*)",
+      "Bash(npx:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Edit(extension/manifest.json)",
+      "Write(extension/manifest.json)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean -fd:*)",
+      "Bash(git clean -fdx:*)",
+      "Bash(rm -rf:*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/config.env)",
+      "Read(./**/*.session)"
+    ]
+  },
+  "//hooks": "Технический security-gate (secret-scan перед commit, предупреждение о host_permissions, git diff перед завершением) вынесен в docs/claude-code-proposal/hooks/README.md как ОПИСАННЫЕ, но НЕ включённые скрипты — чтобы не заблокировать нормальную работу до ручной проверки. Push защищён через ask выше: пользователь = гейт, подтверждает только после security-auditor."
+}
