@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>LeadRadar</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --panel:#fff; --border:#e3e6ea; --text:#1a1f29; --muted:#6b7280;
+    --accent:#2563eb; --accent-soft:#eff4ff; --green:#16a34a; --green-soft:#ecfdf3;
+    --amber:#d97706; --amber-soft:#fffbeb; --red:#dc2626;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+  header { display:flex; align-items:center; gap:8px; padding:12px 14px; background:#11161f; color:#fff; }
+  .mark { width:26px; height:26px; border-radius:7px; background:linear-gradient(135deg,#2563eb,#7c3aed); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:12px; }
+  header small { color:#8d97a5; font-size:10px; display:block; }
+  .tabs { display:flex; background:#fff; border-bottom:1px solid var(--border); }
+  .tab { flex:1; text-align:center; padding:10px 4px; cursor:pointer; font-size:12.5px; color:var(--muted); border-bottom:2px solid transparent; }
+  .tab.on { color:var(--accent); border-color:var(--accent); font-weight:700; }
+  .wrap { padding:12px; }
+  .screen { display:none; } .screen.on { display:block; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .panel h3 { font-size:12.5px; margin-bottom:8px; }
+  label.lbl { display:block; font-size:11.5px; color:var(--muted); margin:8px 0 4px; }
+  textarea, select, input[type=number] { width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px; font-family:inherit; background:#fff; color:var(--text); }
+  textarea { min-height:90px; resize:vertical; }
+  .row2 { display:flex; gap:8px; } .row2 > * { flex:1; }
+  .btn { width:100%; display:flex; align-items:center; justify-content:center; gap:6px; background:var(--accent); color:#fff; border:none; padding:10px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; margin-top:8px; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn:disabled { background:#9db4dd; cursor:default; }
+  .btn.sec { background:#fff; color:var(--text); border:1px solid var(--border); font-weight:600; }
+  .btn.danger { background:var(--red); }
+  .progress { height:8px; border-radius:5px; background:#edf0f3; overflow:hidden; margin:10px 0 6px; }
+  .progress > div { height:100%; width:0%; background:linear-gradient(90deg,#2563eb,#7c3aed); transition:width .3s; }
+  .pmeta { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); }
+  .log { background:#0f141c; color:#9fe6b8; border-radius:8px; padding:9px 11px; font-family:ui-monospace,Menlo,monospace; font-size:10.5px; line-height:1.65; height:180px; overflow-y:auto; margin-top:10px; white-space:pre-wrap; }
+  .log .dim { color:#5d6877; } .log .warn { color:#fcd34d; } .log .err { color:#fca5a5; }
+  .stat { display:flex; gap:8px; margin-bottom:10px; }
+  .stat .card { flex:1; background:#fff; border:1px solid var(--border); border-radius:9px; padding:8px 10px; }
+  .stat .v { font-size:18px; font-weight:800; } .stat .l { font-size:10.5px; color:var(--muted); }
+  .lead { background:#fff; border:1px solid var(--border); border-radius:9px; padding:9px 11px; margin-bottom:7px; }
+  .lead .co { font-weight:700; font-size:12.5px; }
+  .lead .ti { font-size:12px; margin:2px 0; }
+  .lead .jb { font-size:11px; color:var(--muted); }
+  .lead .meta { display:flex; align-items:center; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:16px; font-size:10px; font-weight:700; }
+  .tag.green { background:var(--green-soft); color:var(--green); }
+  .tag.blue { background:var(--accent-soft); color:var(--accent); }
+  .tag.gray { background:#f1f3f5; color:var(--muted); }
+  .tag.amber { background:var(--amber-soft); color:var(--amber); }
+  .lead a { margin-left:auto; font-size:11.5px; color:var(--accent); text-decoration:none; font-weight:600; }
+  .empty { text-align:center; color:var(--muted); padding:26px 10px; font-size:12px; line-height:1.6; }
+  .searchbox { width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px; margin-bottom:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
+  .chip { padding:4px 10px; border-radius:16px; border:1px solid var(--border); background:#fff; font-size:11.5px; cursor:pointer; user-select:none; }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  .conn { font-size:11px; padding:7px 10px; border-radius:8px; margin-bottom:10px; }
+  .conn.ok { background:var(--green-soft); color:var(--green); }
+  .conn.bad { background:#fef2f2; color:var(--red); }
+  .scherlok-btn { padding:3px 9px; border-radius:16px; border:1px solid var(--border); background:#fff; font-size:11px; cursor:pointer; color:var(--text); }
+  .scherlok-btn:hover { border-color:var(--green); color:var(--green); }
+  .scherlok-btn:disabled { opacity:.5; cursor:default; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">LR</div>
+  <div><b>LeadRadar</b><small>инвертированная воронка · hh.ru · v1.0</small></div>
+</header>
+<div class="tabs">
+  <div class="tab on" data-t="camp">Кампания</div>
+  <div class="tab" data-t="run">Прогон</div>
+  <div class="tab" data-t="leads">Лиды <span id="leadCount"></span></div>
+</div>
+<div class="wrap">
+
+  <div id="resumeBox" class="conn" style="display:none; background:var(--amber-soft); color:#92400e;"></div>
+
+  <!-- Кампания -->
+  <div class="screen on" id="t-camp">
+    <div id="connStatus" class="conn bad">Проверяю вкладку hh.ru…</div>
+    <div id="scherlokStatus" style="font-size:11px; color:var(--muted); margin-bottom:8px">🔴 Шерлок-сервис не запущен</div>
+    <div class="panel">
+      <h3>📊 Автоподбор компаний (Checko API)</h3>
+      <label class="lbl">API-ключ Checko (хранится локально)</label>
+      <input type="password" id="checkoKey" placeholder="ключ из личного кабинета checko.ru" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;">
+      <label class="lbl">Пресеты под gptunnel (кликни — подставятся коды)</label>
+      <div class="chips" id="okvedPresets"></div>
+      <div class="row2">
+        <div><label class="lbl">ОКВЭД-2 (можно несколько через запятую)</label><input type="text" id="checkoOkved" placeholder="напр. 62.01, 73.11" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
+        <div><label class="lbl">Регион (2 цифры, пусто = все)</label><input type="text" id="checkoRegion" placeholder="77" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
+      </div>
+      <div class="row2">
+        <div><label class="lbl">Мин. выручка, млрд ₽</label><input type="number" id="checkoMinRev" value="1" min="0" step="0.1"></div>
+        <div><label class="lbl">Проверить компаний (≈1 запрос на каждую)</label><input type="number" id="checkoMax" value="50" min="1" max="500"></div>
+      </div>
+      <button class="btn sec" id="checkoBtn">📊 Подобрать и добавить в список</button>
+      <div id="checkoStatus" class="conn" style="display:none; margin-top:8px"></div>
+    </div>
+    <div class="panel">
+      <h3>Компании (>1 млрд ₽) — по одной на строку</h3>
+      <textarea id="companies" placeholder="Спортмастер&#10;Ростелеком&#10;Сибур"></textarea>
+      <label class="lbl">Должности ЛПР — через запятую</label>
+      <textarea id="roles" style="min-height:70px"></textarea>
+    </div>
+    <div class="panel">
+      <h3>Параметры</h3>
+      <div class="row2">
+        <div><label class="lbl">Регион</label>
+          <select id="area"><option value="113">Вся Россия</option><option value="1">Москва</option><option value="2">Санкт-Петербург</option></select></div>
+        <div><label class="lbl">Страниц на компанию</label>
+          <select id="pages"><option>1</option><option selected>2</option><option>5</option></select></div>
+      </div>
+      <div class="row2">
+        <div><label class="lbl">Пауза от, сек</label><input type="number" id="dmin" value="3" min="1"></div>
+        <div><label class="lbl">Пауза до, сек</label><input type="number" id="dmax" value="5" min="2"></div>
+      </div>
+      <div class="row2">
+        <div>
+          <label class="lbl">Свежесть резюме (отсеивать старше)</label>
+          <select id="fresh">
+            <option value="3">3 месяца</option>
+            <option value="6" selected>6 месяцев</option>
+            <option value="12">12 месяцев</option>
+            <option value="0">Не фильтровать</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Лимит запросов в день (0 = без лимита)</label>
+          <input type="number" id="dailyCap" value="300" min="0">
+        </div>
+      </div>
+      <label class="lbl">Минус-слова в названии компании (для холдингов-двойников)</label>
+      <textarea id="exclude" style="min-height:44px" placeholder="лизинг, страхование, факторинг"></textarea>
+    </div>
+    <div class="panel">
+      <h3>🔍 Обогащение данных (DaData)</h3>
+      <label class="lbl">API-ключ DaData <a href="https://dadata.ru/profile/#info" target="_blank" style="font-size:10px; color:var(--accent)">получить бесплатно →</a></label>
+      <input type="password" id="dadataKey" placeholder="ключ из личного кабинета dadata.ru" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;">
+      <label class="lbl" style="margin-top:6px">
+        <input type="checkbox" id="dadataAuto" style="width:auto; margin-right:4px">
+        Автоматически обогащать новые лиды при прогоне
+      </label>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <input type="text" id="dadataTestInn" placeholder="ИНН для теста (напр. 7707083893)" style="flex:1;border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;">
+        <button id="dadataTestBtn" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12px;cursor:pointer;white-space:nowrap">Проверить ключ</button>
+      </div>
+      <div id="dadataStatus" style="font-size:11px; color:var(--muted); margin-top:6px"></div>
+    </div>
+    <button class="btn" id="startBtn">▶ Запустить прогон</button>
+    <button class="btn sec" id="triggerBtn">🔥 Проверить ИИ-триггеры (вакансии за 30 дней)</button>
+  </div>
+
+  <!-- Прогон -->
+  <div class="screen" id="t-run">
+    <div class="stat">
+      <div class="card"><div class="v" id="stDone">0</div><div class="l">компаний</div></div>
+      <div class="card"><div class="v" id="stLeads">0</div><div class="l">персон</div></div>
+      <div class="card"><div class="v" id="stSpeed">—</div><div class="l">лидов/комп.</div></div>
+    </div>
+    <div class="progress"><div id="pbar"></div></div>
+    <div class="pmeta"><span id="pCompany">ожидание…</span><span>запросов сегодня: <b id="reqToday">0</b></span><span id="pPct">0%</span></div>
+    <button class="btn danger" id="stopBtn" disabled>■ Остановить (с сохранением прогресса)</button>
+    <div class="log" id="log"><span class="dim">Лог прогона появится здесь…</span></div>
+  </div>
+
+  <!-- Лиды -->
+  <div class="screen" id="t-leads">
+    <input class="searchbox" id="leadSearch" placeholder="Фильтр: компания, должность…">
+    <select id="stateFilter" style="margin-bottom:8px">
+      <option value="">Все статусы работы</option>
+      <option>новый</option>
+      <option>в работе</option>
+      <option>в избранном hh</option>
+      <option>контакт куплен</option>
+      <option>передан в CRM</option>
+      <option>отказ</option>
+    </select>
+    <div class="row2" style="margin-bottom:8px">
+      <button class="btn sec" id="csvBtn" style="margin:0">⤓ CSV</button>
+      <button class="btn sec" id="backupBtn" style="margin:0">💾 Бэкап</button>
+      <button class="btn sec" id="importBtn" style="margin:0">⤒ Импорт</button>
+    </div>
+    <input type="file" id="importFile" accept=".json" style="display:none">
+    <button class="btn sec" id="clearBtn" style="margin:0 0 10px">🗑 Очистить базу лидов</button>
+    <div id="leadList"><div class="empty">Лидов пока нет.<br>Запусти кампанию на вкладке «Кампания».</div></div>
+  </div>
+
+</div>
+<script src="sidepanel.js"></script>
+</body>
+</html>

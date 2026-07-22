@@ -1,0 +1,16 @@
+# secrets
+services/scherlok/config.env
+.env
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# os
+.DS_Store
+
+# editor
+.vscode/
+.idea/
