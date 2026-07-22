@@ -1,0 +1,11 @@
+{
+  "name": "leadradar",
+  "version": "1.10.0",
+  "private": true,
+  "description": "B2B sales-intelligence Chrome extension (MV3): компании → ЛПР → сигналы → лиды.",
+  "scripts": {
+    "test": "node tests/match.test.js && node tests/canary.test.js",
+    "build": "bash build.sh"
+  },
+  "license": "UNLICENSED"
+}

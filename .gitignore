@@ -1,16 +1,12 @@
-# secrets
-services/scherlok/config.env
-.env
-
-# python
+node_modules/
+dist/
+*.zip
+.DS_Store
+__MACOSX/
+# Scherlok secrets / session
+scherlok_service/config.env
+scherlok_service/*.session
 __pycache__/
 *.pyc
-.venv/
-venv/
-
-# os
-.DS_Store
-
-# editor
-.vscode/
-.idea/
+# codegraph index (локальный, переиндексируется)
+.codegraph/

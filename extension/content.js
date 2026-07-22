@@ -13,11 +13,64 @@
 
   let running = false;
   let stopFlag = false;
+  let parserWarned = false; // канарейку шлём максимум раз за прогон
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rnd = (a, b) => a + Math.random() * (b - a);
   const norm = (s) => (s || '').toLowerCase().replace(/[«»"'   ]/g, ' ').replace(/\s+/g, ' ').trim();
   const send = (payload) => chrome.runtime.sendMessage({ __leadradar: true, ...payload }).catch(() => {});
+
+  /* ---------- матч роли: старшинство × домен ---------- */
+  // Вместо плоского includes по текущей должности — две оси:
+  //  1) старшинство (директор/руководитель/C-level) и
+  //  2) домен искомой роли (маркетинг/техническ/данн…),
+  // считается по заголовку резюме И по текущей должности.
+  const SENIORITY = ['директор', 'руководитель', 'глава', 'главн', 'начальник', 'head', 'chief', 'vp',
+    'вице-президент', 'вице президент', 'управляющ', 'ceo', 'cto', 'cio', 'cfo', 'coo', 'cmo',
+    'cdo', 'cpo', 'cso', 'chro'];
+  const ABBR = { cmo: 'маркетинг', cto: 'техническ', cio: 'информацион', cfo: 'финанс',
+    coo: 'операцион', cdo: 'данн', cpo: 'продукт', ceo: 'генеральн', cso: 'безопасн', chro: 'персонал' };
+  const NEGATIVE = ['помощник', 'ассистент', 'секретар', 'стажёр', 'стажер', 'стажир', 'младший', 'junior'];
+  // заместитель/и.о./врио в ТЕКУЩЕЙ должности: человек не финальный ЛПР → потолок 'check'
+  const DEPUTY = ['заместитель', 'зам.', 'зам ', 'врио', 'и.о', 'исполняющ'];
+  const ROLE_STOP = new Set(['по', 'и', 'of', 'the', 'a', 'директор', 'руководитель', 'глава',
+    'начальник', 'head', 'chief', 'vp', 'отдел', 'отдела', 'департамент', 'департамента',
+    'управление', 'управления', 'служба', 'службы', 'группа', 'группы']);
+
+  // домены искомой роли: стем-токены без старшинства/стоп-слов (+ раскрытие аббревиатур)
+  const roleDomains = (roleNorm) => {
+    const out = [];
+    for (const [a, dom] of Object.entries(ABBR)) if (roleNorm.includes(a)) out.push(dom);
+    for (const tok of roleNorm.split(/[\s,/]+/).filter(Boolean)) {
+      if (ROLE_STOP.has(tok) || SENIORITY.includes(tok) || tok.length < 4) continue;
+      out.push(tok.length >= 6 ? tok.slice(0, -2) : tok); // лёгкий стем под склонения
+    }
+    return [...new Set(out)];
+  };
+
+  // оценка одного текста: 'ok' | 'check' | 'weak'
+  const scoreText = (hay, domains) => {
+    if (!hay || NEGATIVE.some((s) => hay.includes(s))) return 'weak';
+    const hasSen = SENIORITY.some((s) => hay.includes(s));
+    const hasDom = domains.some((d) => hay.includes(d)) ||
+      Object.entries(ABBR).some(([a, dom]) => hay.includes(a) && domains.some((d) => dom.startsWith(d) || d.startsWith(dom)));
+    if (hasSen && hasDom) return 'ok';
+    if (hasSen || hasDom) return 'check';
+    return 'weak';
+  };
+
+  // Итог: 'ok' | 'check' | 'weak'.
+  // Основной сигнал — ТЕКУЩАЯ должность. Заголовок резюме лишь вторичный
+  // (может поднять weak→check, но НЕ дать ok — он часто «витрина»).
+  // «Заместитель/и.о.» в текущей должности ограничивает максимум до 'check'.
+  const matchRole = (card, domains) => {
+    const jobNorm = norm(card.job || '');
+    let verdict = scoreText(jobNorm, domains);
+    const isDeputy = DEPUTY.some((s) => jobNorm.includes(s));
+    if (isDeputy && verdict === 'ok') verdict = 'check';
+    if (verdict === 'weak' && !isDeputy && scoreText(norm(card.title || ''), domains) !== 'weak') verdict = 'check';
+    return verdict;
+  };
 
   /* ---------- даты ---------- */
   const RU_MONTHS = ['янв', 'фев', 'мар', 'апр', 'ма', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -73,12 +126,24 @@
   };
 
   /* ---------- парсер карточек + канарейка вёрстки ---------- */
-  const parseCards = (doc) => {
+  const parseCards = (doc, page) => {
     const cards = [...doc.querySelectorAll('[data-qa="resume-serp__resume"]')];
-    // канарейка: страница выглядит как выдача, но карточки не распарсились
-    if (!cards.length && /резюме/i.test(doc.querySelector('h1')?.textContent || '') &&
-        (doc.body.textContent.match(/Найден[оы]/) || []).length) {
-      send({ type: 'PARSER_WARN' });
+    // Канарейка реального слома вёрстки. Чтобы не было ложных тревог
+    // на пустых/переполненных страницах, требуем ВСЕ условия:
+    //  - это первая страница (page 0) — реальный слом сломал бы и её;
+    //  - hh положительно заявил >0 найденных резюме;
+    //  - это не страница «ничего не найдено»;
+    //  - карточек при этом 0.
+    if (page === 0 && !cards.length && !parserWarned) {
+      const bodyTxt = doc.body.textContent || '';
+      const h1 = doc.querySelector('h1')?.textContent || '';
+      const isResumePage = /резюме/i.test(h1) || /резюме/i.test(bodyTxt.slice(0, 400));
+      const emptyResults = /ничего не найдено|не найдено ни одного|по вашему запросу/i.test(bodyTxt);
+      const claimedN = parseInt((bodyTxt.match(/Найден[оаы]\s+([\d\s]+)\s*резюме/i) || [])[1]?.replace(/\D/g, '') || '0', 10);
+      if (isResumePage && !emptyResults && claimedN > 0) {
+        parserWarned = true;
+        send({ type: 'PARSER_WARN' });
+      }
     }
     return cards.map((c) => {
       const links = [...c.querySelectorAll('a[href*="/resume/"]')];
@@ -161,8 +226,9 @@
   async function scan(cfg) {
     running = true;
     stopFlag = false;
+    parserWarned = false;
     const rolesQuery = cfg.roles.map((r) => `"${r}"`).join(' OR ');
-    const rolesNorm = cfg.roles.map(norm);
+    const roleDomainsAll = [...new Set(cfg.roles.flatMap((r) => roleDomains(norm(r))))];
     const excludeNorm = (cfg.excludeWords || []).map(norm).filter(Boolean);
     const staleBefore = cfg.freshnessMonths > 0 ? Date.now() - cfg.freshnessMonths * 30 * 864e5 : 0;
     const { leads: existing = [] } = await chrome.storage.local.get('leads');
@@ -180,7 +246,7 @@
       try {
         for (let page = 0; page < cfg.pagesPerCompany; page++) {
           const doc = await fetchDoc(buildUrl(company, rolesQuery, cfg.area, page), cfg);
-          const cards = parseCards(doc);
+          const cards = parseCards(doc, page);
           if (!cards.length) break;
           for (const c of cards) {
             if (!c.current || !c.id || seen.has(c.id)) continue;
@@ -190,14 +256,15 @@
             if (staleBefore && c.updatedAt && c.updatedAt < staleBefore) continue;
             seen.add(c.id);
             c.altIds.forEach((id) => seen.add(id));
-            const jobNorm = norm(c.job);
+            const m = matchRole(c, roleDomainsAll);
             batch.push({
               company, title: c.title, currentJob: c.job, status: c.status,
               id: c.id, altIds: c.altIds, link: 'https://hh.ru/resume/' + c.id,
               age: c.age, city: c.city, updatedAt: c.updatedAt, updatedText: c.updatedText,
               periodStart: c.periodStart,
               personKey: null, // заполним ниже
-              verify: !rolesNorm.some((r) => jobNorm.includes(r)),
+              match: m,           // 'ok' | 'check' | 'weak'
+              verify: m !== 'ok', // обратная совместимость с CSV/старыми данными
               foundAt: Date.now(), state: 'новый',
             });
             batch[batch.length - 1].personKey = personKeyOf(batch[batch.length - 1]);

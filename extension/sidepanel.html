@@ -60,12 +60,30 @@
   .scherlok-btn { padding:3px 9px; border-radius:16px; border:1px solid var(--border); background:#fff; font-size:11px; cursor:pointer; color:var(--text); }
   .scherlok-btn:hover { border-color:var(--green); color:var(--green); }
   .scherlok-btn:disabled { opacity:.5; cursor:default; }
+  .stepper { display:flex; gap:6px; margin-bottom:10px; }
+  .step { flex:1; text-align:center; font-size:11px; color:var(--muted); padding:6px 4px; border-radius:8px; background:#fff; border:1px solid var(--border); }
+  .step.on { color:var(--accent); border-color:var(--accent); font-weight:700; background:var(--accent-soft); }
+  .seg { display:flex; gap:4px; background:#eef1f4; padding:3px; border-radius:8px; margin-bottom:10px; }
+  .segBtn { flex:1; text-align:center; font-size:12px; padding:6px; border-radius:6px; cursor:pointer; color:var(--muted); }
+  .segBtn.on { background:#fff; color:var(--text); font-weight:600; border:1px solid var(--border); }
+  .countChip { font-size:11px; font-weight:400; color:var(--accent); background:var(--accent-soft); padding:1px 8px; border-radius:10px; margin-left:6px; }
+  .collapse { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:9px 10px; margin:10px 0; cursor:pointer; user-select:none; }
+  .sigBlock { border:1px solid var(--border); border-radius:9px; padding:10px; }
+  .sigHead { font-size:12.5px; font-weight:700; margin-bottom:6px; }
+  .sigChips { display:flex; gap:6px; margin-bottom:10px; }
+  .sigChip { font-size:12px; padding:5px 12px; border-radius:16px; border:1px solid var(--border); color:var(--muted); cursor:pointer; user-select:none; }
+  .sigChip.on { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); font-weight:600; }
+  #catalogList { max-height:240px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:0 8px; margin-top:6px; }
+  .catItem { display:flex; align-items:center; gap:8px; padding:6px 2px; font-size:12.5px; border-bottom:1px solid var(--border); cursor:pointer; }
+  .catItem:last-child { border-bottom:none; }
+  .catItem input { width:auto; margin:0; }
+  .catInd { font-size:10.5px; color:var(--muted); margin-left:auto; }
 </style>
 </head>
 <body>
 <header>
   <div class="mark">LR</div>
-  <div><b>LeadRadar</b><small>инвертированная воронка · hh.ru · v1.0</small></div>
+  <div><b>LeadRadar</b><small id="verLine"></small></div>
 </header>
 <div class="tabs">
   <div class="tab on" data-t="camp">Кампания</div>
@@ -79,76 +97,123 @@
   <!-- Кампания -->
   <div class="screen on" id="t-camp">
     <div id="connStatus" class="conn bad">Проверяю вкладку hh.ru…</div>
-    <div id="scherlokStatus" style="font-size:11px; color:var(--muted); margin-bottom:8px">🔴 Шерлок-сервис не запущен</div>
-    <div class="panel">
-      <h3>📊 Автоподбор компаний (Checko API)</h3>
-      <label class="lbl">API-ключ Checko (хранится локально)</label>
-      <input type="password" id="checkoKey" placeholder="ключ из личного кабинета checko.ru" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;">
-      <label class="lbl">Пресеты под gptunnel (кликни — подставятся коды)</label>
-      <div class="chips" id="okvedPresets"></div>
-      <div class="row2">
-        <div><label class="lbl">ОКВЭД-2 (можно несколько через запятую)</label><input type="text" id="checkoOkved" placeholder="напр. 62.01, 73.11" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
-        <div><label class="lbl">Регион (2 цифры, пусто = все)</label><input type="text" id="checkoRegion" placeholder="77" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
-      </div>
-      <div class="row2">
-        <div><label class="lbl">Мин. выручка, млрд ₽</label><input type="number" id="checkoMinRev" value="1" min="0" step="0.1"></div>
-        <div><label class="lbl">Проверить компаний (≈1 запрос на каждую)</label><input type="number" id="checkoMax" value="50" min="1" max="500"></div>
-      </div>
-      <button class="btn sec" id="checkoBtn">📊 Подобрать и добавить в список</button>
-      <div id="checkoStatus" class="conn" style="display:none; margin-top:8px"></div>
+    <div id="scherlokStatus" style="display:none; font-size:11px; color:var(--muted); margin-bottom:8px"></div>
+
+    <div class="stepper">
+      <div class="step on">1 · Компании</div>
+      <div class="step">2 · Должность</div>
+      <div class="step">3 · Сигналы</div>
     </div>
+
+    <!-- Шаг 1: Компании -->
     <div class="panel">
-      <h3>Компании (>1 млрд ₽) — по одной на строку</h3>
+      <h3>1 · Компании<span id="coCount" class="countChip"></span></h3>
+      <div class="seg">
+        <div class="segBtn on" data-src="catalog">Каталог</div>
+        <div class="segBtn" data-src="auto">Автоподбор</div>
+        <div class="segBtn" data-src="manual">Свой список</div>
+      </div>
+      <div id="srcCatalog">
+        <div class="row2">
+          <div><label class="lbl">Поиск</label><input type="text" id="catSearch" placeholder="название" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
+          <div><label class="lbl">Отрасль</label><select id="catIndustry"><option value="">Все отрасли</option></select></div>
+        </div>
+        <div id="catalogList"></div>
+        <button class="btn sec" id="catalogAdd" style="margin-top:8px">＋ Добавить выбранные в список</button>
+      </div>
+      <div id="srcAuto" style="display:none">
+        <label class="lbl">API-ключ Checko (хранится локально)</label>
+        <input type="password" id="checkoKey" placeholder="ключ из личного кабинета checko.ru" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;">
+        <label class="lbl">Пресеты отраслей (кликни — подставятся коды)</label>
+        <div class="chips" id="okvedPresets"></div>
+        <div class="row2">
+          <div><label class="lbl">ОКВЭД-2 (через запятую)</label><input type="text" id="checkoOkved" placeholder="напр. 62.01, 73.11" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
+          <div><label class="lbl">Регион (2 цифры, пусто = все)</label><input type="text" id="checkoRegion" placeholder="77" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;"></div>
+        </div>
+        <div class="row2">
+          <div><label class="lbl">Выручка ≥, млрд ₽</label><input type="number" id="checkoMinRev" value="1" min="0" step="0.1"></div>
+          <div><label class="lbl">Проверить компаний</label><input type="number" id="checkoMax" value="50" min="1" max="2000"></div>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);margin:0 0 6px">Ниже порог — больше компаний. ≈1 запрос ≈0,1–0,15 ₽ на компанию.</div>
+        <button class="btn sec" id="checkoBtn">📊 Подобрать</button>
+        <div id="checkoStatus" class="conn" style="display:none; margin-top:8px"></div>
+      </div>
+      <label class="lbl">Список компаний — по одной на строку</label>
       <textarea id="companies" placeholder="Спортмастер&#10;Ростелеком&#10;Сибур"></textarea>
-      <label class="lbl">Должности ЛПР — через запятую</label>
-      <textarea id="roles" style="min-height:70px"></textarea>
+      <button class="btn sec" id="resolveBtn" style="margin-top:8px">🔎 Найти ИНН по списку</button>
+      <div id="resolveStatus" class="conn" style="display:none; margin-top:8px"></div>
+      <div style="font-size:10.5px;color:var(--muted);margin-top:4px">Сопоставит названия с ИНН через Checko — нужно для тендеров. ≈1 запрос ≈0,1–0,15 ₽ на компанию, кэш сохраняется.</div>
     </div>
+
+    <!-- Шаг 2: Должность ЛПР -->
     <div class="panel">
-      <h3>Параметры</h3>
-      <div class="row2">
-        <div><label class="lbl">Регион</label>
-          <select id="area"><option value="113">Вся Россия</option><option value="1">Москва</option><option value="2">Санкт-Петербург</option></select></div>
-        <div><label class="lbl">Страниц на компанию</label>
-          <select id="pages"><option>1</option><option selected>2</option><option>5</option></select></div>
-      </div>
-      <div class="row2">
-        <div><label class="lbl">Пауза от, сек</label><input type="number" id="dmin" value="3" min="1"></div>
-        <div><label class="lbl">Пауза до, сек</label><input type="number" id="dmax" value="5" min="2"></div>
-      </div>
-      <div class="row2">
-        <div>
-          <label class="lbl">Свежесть резюме (отсеивать старше)</label>
-          <select id="fresh">
-            <option value="3">3 месяца</option>
-            <option value="6" selected>6 месяцев</option>
-            <option value="12">12 месяцев</option>
-            <option value="0">Не фильтровать</option>
-          </select>
+      <h3>2 · Должность ЛПР</h3>
+      <label class="lbl">Должности через запятую</label>
+      <textarea id="roles" style="min-height:70px" placeholder="технический директор, CTO, директор по маркетингу"></textarea>
+      <div class="collapse" id="advToggle"><span><b id="advArrow">▸</b> Расширенные настройки</span></div>
+      <div id="advBody" style="display:none">
+        <div class="row2">
+          <div><label class="lbl">Регион</label>
+            <select id="area"><option value="113">Вся Россия</option><option value="1">Москва</option><option value="2">Санкт-Петербург</option></select></div>
+          <div><label class="lbl">Страниц на компанию</label>
+            <select id="pages"><option>1</option><option selected>2</option><option>5</option></select></div>
         </div>
-        <div>
-          <label class="lbl">Лимит запросов в день (0 = без лимита)</label>
-          <input type="number" id="dailyCap" value="300" min="0">
+        <div class="row2">
+          <div><label class="lbl">Пауза от, сек</label><input type="number" id="dmin" value="3" min="1"></div>
+          <div><label class="lbl">Пауза до, сек</label><input type="number" id="dmax" value="5" min="2"></div>
         </div>
+        <div class="row2">
+          <div>
+            <label class="lbl">Свежесть резюме (отсеивать старше)</label>
+            <select id="fresh">
+              <option value="3">3 месяца</option>
+              <option value="6" selected>6 месяцев</option>
+              <option value="12">12 месяцев</option>
+              <option value="0">Не фильтровать</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Лимит запросов в день (0 = без лимита)</label>
+            <input type="number" id="dailyCap" value="300" min="0">
+          </div>
+        </div>
+        <label class="lbl">Исключить по словам в названии (через запятую)</label>
+        <textarea id="exclude" style="min-height:44px" placeholder="лизинг, страхование, факторинг"></textarea>
       </div>
-      <label class="lbl">Минус-слова в названии компании (для холдингов-двойников)</label>
-      <textarea id="exclude" style="min-height:44px" placeholder="лизинг, страхование, факторинг"></textarea>
+      <button class="btn" id="startBtn">▶ Запустить прогон</button>
+      <button class="btn sec" id="contactsBtn" style="margin-top:8px">📞 Собрать ЛПР с телефоном (без hh)</button>
+      <div id="contactsStatus" class="conn" style="display:none; margin-top:8px"></div>
+      <div style="font-size:10.5px;color:var(--muted);margin-top:4px">Директор + телефон/email компании из ЕГРЮЛ (Checko). Нужен ИНН (каталог/«Найти ИНН»). ≈1 запрос на компанию, кэш 30 дней.</div>
     </div>
+
+    <!-- Шаг 3: Сигналы -->
     <div class="panel">
-      <h3>🔍 Обогащение данных (DaData)</h3>
-      <label class="lbl">API-ключ DaData <a href="https://dadata.ru/profile/#info" target="_blank" style="font-size:10px; color:var(--accent)">получить бесплатно →</a></label>
-      <input type="password" id="dadataKey" placeholder="ключ из личного кабинета dadata.ru" style="width:100%; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:12.5px;">
-      <label class="lbl" style="margin-top:6px">
-        <input type="checkbox" id="dadataAuto" style="width:auto; margin-right:4px">
-        Автоматически обогащать новые лиды при прогоне
-      </label>
-      <div style="display:flex;gap:6px;margin-top:8px">
-        <input type="text" id="dadataTestInn" placeholder="ИНН для теста (напр. 7707083893)" style="flex:1;border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;">
-        <button id="dadataTestBtn" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12px;cursor:pointer;white-space:nowrap">Проверить ключ</button>
+      <h3>3 · Сигналы</h3>
+      <div class="sigChips">
+        <div class="sigChip on" data-sig="hire">🔥 Найм</div>
+        <div class="sigChip on" data-sig="tender">📑 Тендеры</div>
       </div>
-      <div id="dadataStatus" style="font-size:11px; color:var(--muted); margin-top:6px"></div>
+      <div class="sigBlock" id="sigHire">
+        <label class="lbl">Шаблоны найма (клик — подставит слова)</label>
+        <div class="chips" id="triggerPresets"></div>
+        <label class="lbl">Ключевые слова в названии вакансии (* = маска)</label>
+        <textarea id="triggerKw" style="min-height:48px" placeholder="ML, LLM, нейросет*, AI"></textarea>
+      </div>
+      <div class="sigBlock" id="sigTender" style="margin-top:10px">
+        <div class="row2">
+          <div><label class="lbl">Тендеры: направление</label>
+            <select id="tenderRole"><option value="customer">Заказчик (покупатель)</option><option value="supplier">Поставщик</option></select></div>
+          <div><label class="lbl">Закон</label>
+            <select id="tenderLaw"><option value="44">44-ФЗ</option><option value="223">223-ФЗ</option></select></div>
+        </div>
+        <label class="lbl">Категория — слова в объекте закупки (пусто = все)</label>
+        <textarea id="tenderKw" style="min-height:44px" placeholder="командировк, деловые поездки, авиабилет, гостиничн"></textarea>
+        <div style="font-size:10.5px;color:var(--muted);margin-top:4px">По компаниям с ИНН из автоподбора. ≈0,1–0,15 ₽ на компанию. Кэш 7 дней.</div>
+      </div>
+      <button class="btn sec" id="enrichBtn" style="margin-top:10px">✨ Обогатить сигналами</button>
+      <button class="btn sec" id="triggerBtn" style="display:none">найм</button>
+      <button class="btn sec" id="tenderBtn" style="display:none">тендеры</button>
     </div>
-    <button class="btn" id="startBtn">▶ Запустить прогон</button>
-    <button class="btn sec" id="triggerBtn">🔥 Проверить ИИ-триггеры (вакансии за 30 дней)</button>
   </div>
 
   <!-- Прогон -->
@@ -175,6 +240,12 @@
       <option>контакт куплен</option>
       <option>передан в CRM</option>
       <option>отказ</option>
+    </select>
+    <select id="matchFilter" style="margin-bottom:8px">
+      <option value="">Все совпадения с ролью</option>
+      <option value="ok">✓ Точные (похож на ЛПР)</option>
+      <option value="check">⚠ Проверить</option>
+      <option value="weak">Слабые</option>
     </select>
     <div class="row2" style="margin-bottom:8px">
       <button class="btn sec" id="csvBtn" style="margin:0">⤓ CSV</button>
