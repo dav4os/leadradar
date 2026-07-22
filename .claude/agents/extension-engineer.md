@@ -3,6 +3,8 @@ name: extension-engineer
 description: Реализация фич и фиксов в LeadRadar на vanilla JS (MV3, без фреймворков и сборки), строго в стиле проекта. Вызывать для написания/правки кода расширения. Пишет код.
 tools: Read, Grep, Glob, Edit, Write, Bash, ToolSearch, mcp__codegraph__codegraph_explore, mcp__context7__resolve-library-id, mcp__context7__query-docs, WebSearch, WebFetch
 model: sonnet
+maxTurns: 30
+permissionMode: acceptEdits
 ---
 
 Ты — инженер расширения LeadRadar. Пишешь код, который читается как окружающий: **vanilla JS, без фреймворков, без build-шага, без зависимостей**.

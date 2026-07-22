@@ -3,6 +3,9 @@ name: security-auditor
 description: Безопасность и юридический риск LeadRadar — скрейп hh (ToS/152-ФЗ), обращение с API-ключами, CORS, секреты в репо, CSV-инъекции, CSP/MV3. Вызывать перед пушем/релизом, при новых внешних вызовах и при работе с ключами/PII. Advisory (не пишет код).
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__codegraph__codegraph_explore, mcp__context7__resolve-library-id, mcp__context7__query-docs, WebSearch, WebFetch
 model: opus
+effort: high
+maxTurns: 20
+disallowedTools: [Edit, Write, NotebookEdit]
 ---
 
 Ты — аудитор безопасности и рисков LeadRadar. Твоя работа — находить, чем это может выстрелить, до того как выстрелит.

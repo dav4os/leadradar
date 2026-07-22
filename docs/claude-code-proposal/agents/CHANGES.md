@@ -54,6 +54,14 @@ Bash оставить (нужен для codegraph/memanto CLI), но `plan`-р�
 + permissionMode: plan
 ```
 
+## ПРИМЕНЕНО (2026-07-23)
+
+Для advisory-агентов (architect, product-strategist, qa-reviewer, security-auditor) выбран
+`disallowedTools: [Edit, Write, NotebookEdit]`, а НЕ `permissionMode: plan` — потому что им нужен
+Bash для проверок (`npm test`, `git grep`, codegraph/memanto CLI), а `plan` его бы заблокировал.
+Запрет записи файлов + `deny`/`ask` в settings.json (push/destructive) = advisory технически не
+пишет и не пушит. extension-engineer оставлен с Edit/Write + `permissionMode: acceptEdits`.
+
 ## Примечание про permissionMode: plan
 `plan` не даёт агенту применять правки (advisory-роль соблюдается технически, а не только в
 промпте). Если на практике `plan` мешает advisory-агенту читать/гонять Bash-проверки — заменить на

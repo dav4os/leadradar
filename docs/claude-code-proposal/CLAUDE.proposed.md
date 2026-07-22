@@ -48,6 +48,10 @@ B2B sales-intelligence, Chrome-расширение MV3 (Side Panel, без се
 Детальные правила — в `.claude/rules/` (MV3, storage/concurrency, parser/hh, checko, pii, tests, release)
 и в Skills. Не дублируй их здесь.
 
+**Бэклог, продуктовая стратегия, паттерн источников обогащения** — `docs/BACKLOG.md`.
+**Стратегическое ревью** — `docs/LEADRADAR_REVIEW.md`. **Аудит AI-среды и план его внедрения** —
+`docs/CLAUDE_CODE_AUDIT_2026.md` (+ `docs/claude-code-proposal/`).
+
 ## Definition of Done (кратко)
 
 - **Док-правка:** консистентность с кодом; версии не трогаем.
