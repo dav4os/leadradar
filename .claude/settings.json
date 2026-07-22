@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run build)",
+      "Bash(node --check:*)",
+      "Bash(node tests/:*)",
+      "Bash(codegraph:*)",
+      "Bash(memanto recall:*)",
+      "Bash(memanto remember:*)",
+      "Bash(memanto status:*)",
+      "Bash(memanto memory:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git show:*)"
+    ]
+  }
+}
