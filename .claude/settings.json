@@ -1,4 +1,18 @@
 {
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"$HOME/.local/bin:$PATH\" memanto agent activate leadradar-backend >/dev/null 2>&1 || true",
+            "timeout": 30,
+            "statusMessage": "Активирую агента памяти memanto…"
+          }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "allow": [
       "Bash(npm test)",

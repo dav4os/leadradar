@@ -305,10 +305,7 @@
         const { added, merged } = await persistLeads(batch);
         totalNew += added;
         await bumpFunnel({ ...funnel, companies: 1 });
-        send({
-          type: 'LOG',
-          text: `Компания ${company}: спарсено ${funnel.parsed}, отброшено (не тек.=${funnel.dropNotCurrent}, тёзка-гейт=${funnel.dropCompanyGate}, свежесть=${funnel.dropStale}, минус=${funnel.dropExclude}), прошло=${funnel.passed} (ok ${funnel.ok} / check ${funnel.check} / weak ${funnel.weak})`,
-        });
+        // одна строка на компанию: формулировку собирает sidepanel из funnel (см. funnelSummary)
         send({ type: 'PROGRESS', index: i + 1, total: cfg.companies.length, company, found: added, merged, totalNew, funnel });
       } catch (e) {
         if (['CAPTCHA', 'AUTH', 'DAILY_CAP'].includes(e.message)) {

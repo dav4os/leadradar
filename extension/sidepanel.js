@@ -196,8 +196,8 @@ chrome.runtime.onMessage.addListener((msg) => {
     $('stDone').textContent = msg.index;
     $('stLeads').textContent = msg.totalNew;
     $('stSpeed').textContent = (msg.totalNew / msg.index).toFixed(1);
-    log(`[${msg.index}/${msg.total}] ${msg.company}: ${msg.error ? 'ОШИБКА ' + msg.error
-      : msg.found + ' новых' + (msg.merged ? `, склеено ${msg.merged}` : '')}`, msg.error ? 'err' : null);
+    log(`[${msg.index}/${msg.total}] ${msg.company} — ${msg.error ? 'ОШИБКА ' + msg.error
+      : companySummary(msg)}`, msg.error ? 'err' : null);
   }
   if (msg.type === 'LOG') log(msg.text, msg.level === 'warn' ? 'warn' : null);
   if (msg.type === 'PARSER_WARN') {
@@ -218,6 +218,45 @@ function finishRun() {
   $('startBtn').disabled = false;
   $('stopBtn').disabled = true;
   renderResume();
+}
+
+/* Человеческая сводка по компании вместо счётчиков воронки: сколько лидов, из скольких
+   резюме, и по каким причинам остальные не подошли (только ненулевые, по убыванию). */
+const DROP_LABELS = {
+  dropCompanyGate: 'в резюме указана другая компания',
+  dropNotCurrent: 'уже не работают там',
+  dropDedup: 'уже есть в базе',
+  dropStale: 'резюме давно не обновляли',
+  dropExclude: 'попали под минус-слова',
+};
+
+function plural(n, one, few, many) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return one;
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return few;
+  return many;
+}
+
+function companySummary(msg) {
+  const f = msg.funnel || {};
+  const parsed = f.parsed || 0;
+  if (!parsed) return 'резюме не найдено';
+
+  let head = `${msg.found} ${plural(msg.found, 'новый лид', 'новых лида', 'новых лидов')}`;
+  const kinds = [];
+  if (f.ok) kinds.push(`${f.ok} точн${plural(f.ok, 'ый', 'ых', 'ых')}`);
+  if (f.check) kinds.push(`${f.check} на проверку`);
+  if (f.weak) kinds.push(`${f.weak} слаб${plural(f.weak, 'ый', 'ых', 'ых')}`);
+  if (kinds.length) head += ` (${kinds.join(', ')})`;
+  head += ` из ${parsed} резюме`;
+  if (msg.merged) head += `, склеено ${msg.merged}`;
+
+  const drops = Object.keys(DROP_LABELS)
+    .map((k) => [f[k] || 0, DROP_LABELS[k]])
+    .filter(([n]) => n > 0)
+    .sort((a, b) => b[0] - a[0])
+    .map(([n, label]) => `${n} — ${label}`);
+  return drops.length ? `${head}. Не подошли: ${drops.join('; ')}` : head;
 }
 
 function log(text, cls) {
