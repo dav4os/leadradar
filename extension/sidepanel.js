@@ -195,7 +195,6 @@ chrome.runtime.onMessage.addListener((msg) => {
     $('pCompany').textContent = msg.company;
     $('stDone').textContent = msg.index;
     $('stLeads').textContent = msg.totalNew;
-    $('stSpeed').textContent = (msg.totalNew / msg.index).toFixed(1);
     log(`[${msg.index}/${msg.total}] ${msg.company} — ${msg.error ? 'ОШИБКА ' + msg.error
       : companySummary(msg)}`, msg.error ? 'err' : null);
   }
@@ -224,8 +223,10 @@ function finishRun() {
    резюме, и по каким причинам остальные не подошли (только ненулевые, по убыванию). */
 const DROP_LABELS = {
   dropCompanyGate: 'в резюме указана другая компания',
-  dropNotCurrent: 'уже не работают там',
-  dropDedup: 'уже есть в базе',
+  // проверка идёт ДО company-gate и по самому верхнему месту работы в резюме,
+  // поэтому это «последняя запись в опыте не текущая», а не «ушёл из искомой компании»
+  dropNotCurrent: 'последнее место работы не «по наст. время»',
+  dropDedup: 'это резюме уже в базе',
   dropStale: 'резюме давно не обновляли',
   dropExclude: 'попали под минус-слова',
 };
@@ -242,21 +243,27 @@ function companySummary(msg) {
   const parsed = f.parsed || 0;
   if (!parsed) return 'резюме не найдено';
 
-  let head = `${msg.found} ${plural(msg.found, 'новый лид', 'новых лида', 'новых лидов')}`;
+  // ВАЖНО: ok/check/weak считаются по passed (content.js), а msg.found — это только added.
+  // passed === found + merged, поэтому разбивку подписываем к passed, а не к found:
+  // иначе «1 новый лид (3 точных)» противоречит сам себе при склейке.
+  const found = msg.found || 0;
+  const passed = f.passed || 0;
+  const parts = [`${found} ${plural(found, 'новый лид', 'новых лида', 'новых лидов')} из ${parsed} резюме`];
+  if (msg.merged) parts[0] += `, ещё ${msg.merged} склеено с уже известными`;
+
   const kinds = [];
   if (f.ok) kinds.push(`${f.ok} точн${plural(f.ok, 'ый', 'ых', 'ых')}`);
   if (f.check) kinds.push(`${f.check} на проверку`);
   if (f.weak) kinds.push(`${f.weak} слаб${plural(f.weak, 'ый', 'ых', 'ых')}`);
-  if (kinds.length) head += ` (${kinds.join(', ')})`;
-  head += ` из ${parsed} резюме`;
-  if (msg.merged) head += `, склеено ${msg.merged}`;
+  if (passed && kinds.length) parts.push(`Подошли по роли ${passed}: ${kinds.join(', ')}`);
 
   const drops = Object.keys(DROP_LABELS)
     .map((k) => [f[k] || 0, DROP_LABELS[k]])
     .filter(([n]) => n > 0)
     .sort((a, b) => b[0] - a[0])
     .map(([n, label]) => `${n} — ${label}`);
-  return drops.length ? `${head}. Не подошли: ${drops.join('; ')}` : head;
+  if (drops.length) parts.push(`Не подошли: ${drops.join('; ')}`);
+  return parts.join('. ');
 }
 
 function log(text, cls) {
